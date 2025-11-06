@@ -1,0 +1,90 @@
+# Versión del formato de archivo docker-compose.
+# '3' es una versión más antigua, '3.8' o '3.9' son más modernas, pero '3' sigue funcionando.
+version: '3'
+
+# Define los contenedores (servicios) que compondrán tu aplicación.
+services:
+
+  # --- Servicio de Base de Datos (MongoDB) ---
+  db:
+    # Define un nombre personalizado para el contenedor.
+    # Se toma de la variable de entorno MONGO_DB_NAME.
+    container_name: ${MONGO_DB_NAME}
+    # Especifica la imagen de Docker a utilizar. En este caso, mongo versión 6.0.
+    image: mongo:6.0
+    # Monta un volumen para persistir los datos de la base de datos.
+    # 'poke-vol' es un volumen nombrado (definido al final del archivo)
+    # '/data/db' es el directorio interno de MongoDB donde se guardan los datos.
+    volumes:
+      - poke-vol:/data/db
+    # La siguiente línea está comentada. Si se descomenta,
+    # expondría el puerto 27017 de MongoDB directamente a tu máquina host.
+    # No es necesario si solo la app (poke-app) necesita acceder a él.
+    # ports:
+    #   - 27017:27017
+    # Política de reinicio. 'always' asegura que el contenedor se reinicie
+    # automáticamente si se detiene (ej. en un reinicio del sistema).
+    restart: always
+    # Define variables de entorno para el contenedor de MongoDB.
+    # Estas se usan para crear el usuario 'root' inicial.
+    environment:
+      MONGO_INITDB_ROOT_USERNAME: ${MONGO_USERNAME}
+      MONGO_INITDB_ROOT_PASSWORD: ${MONGO_PASSWORD}
+    # Sobrescribe el comando por defecto de la imagen.
+    # '--auth' inicia MongoDB requiriendo autenticación.
+    command: [ '--auth' ]
+
+  # --- Servicio de GUI para la Base de Datos (Mongo Express) ---
+  mongo-express:
+    # Especifica que este servicio depende de 'db'.
+    # Docker Compose intentará iniciar 'db' antes que 'mongo-express'.
+    depends_on:
+      - db
+    # La imagen de Docker para Mongo Express.
+    image: mongo-express:1.0.0-alpha.4
+    # Variables de entorno para configurar Mongo Express.
+    environment:
+      # Credenciales de administrador para que Mongo Express pueda conectarse a Mongo.
+      ME_CONFIG_MONGODB_ADMINUSERNAME: ${MONGO_USERNAME}
+      ME_CONFIG_MONGODB_ADMINPASSWORD: ${MONGO_PASSWORD}
+      # El host de la base de datos. Docker Compose permite usar el nombre del
+      # servicio ('db' o, en este caso, el container_name) como hostname.
+      ME_CONFIG_MONGODB_SERVER: ${MONGO_DB_NAME}
+    # Mapea el puerto 8080 de tu máquina host al puerto 8081 del contenedor.
+    # Accederás a Mongo Express vía http://localhost:8080.
+    ports:
+      - 8080:8081
+    # Política de reinicio.
+    restart: always
+
+  # --- Servicio de la Aplicación Principal (Pokemon Nest App) ---
+  poke-app:
+    # Depende tanto de 'db' como de 'mongo-express'.
+    # Técnicamente, solo necesita 'db' para funcionar, pero esperar
+    # a 'mongo-express' asegura que toda la pila esté lista.
+    depends_on:
+      - db
+      - mongo-express
+    # La imagen personalizada de la aplicación.
+    image: klerith/pokemon-nest-app:1.0.0
+    # Mapea el puerto 3000 de tu máquina host al puerto 3000 del contenedor.
+    # Accederás a tu app vía http://localhost:3000.
+    ports:
+      - 3000:3000
+    # Variables de entorno para la aplicación.
+    environment:
+      # La cadena de conexión de MongoDB que usará la app.
+      # Utiliza las variables de entorno y el nombre del host de la DB.
+      MONGODB: mongodb://${MONGO_USERNAME}:${MONGO_PASSWORD}@${MONGO_DB_NAME}:27017
+      # El nombre de la base de datos que usará la aplicación.
+      DB_NAME: ${MONGO_DB_NAME}
+    # Política de reinicio.
+    restart: always
+
+# Define los volúmenes nombrados utilizados por los servicios.
+volumes:
+  # Define el volumen 'poke-vol'.
+  poke-vol:
+    # 'external: false' (o simplemente omitirlo) significa que
+    # Docker Compose creará este volumen si no existe.
+    external: false
